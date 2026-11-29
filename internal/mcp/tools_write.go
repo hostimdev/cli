@@ -263,7 +263,7 @@ func (s *Server) registerWriteTools() {
 		})
 
 	addWrite(s.srv, "rebuild_app", "Rebuild app",
-		"Trigger a new build of an app from its deployment source. Poll get_app_status until it finishes.",
+		"Trigger a new build of an app built from git or an upload. Docker image apps are not built; use restart_app for them. Poll get_app_status until the build finishes.",
 		false, func(ctx context.Context, in appActionArgs) (any, error) {
 			id, err := s.projectID(ctx, in.Project)
 			if err != nil {

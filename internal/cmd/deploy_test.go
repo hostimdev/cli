@@ -3,6 +3,9 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -220,5 +223,49 @@ func TestMissingPortHintsStatic(t *testing.T) {
 	err := checkNewAppFlags("web", &deployFlags{source: dir, plan: "sa-1-1", public: true})
 	if err == nil || !strings.Contains(err.Error(), "--static") {
 		t.Errorf("err = %v, want a --static hint", err)
+	}
+}
+
+// Redeploying an existing docker image app updates the image only: the API
+// refuses a rebuild for docker apps (HOS-772).
+func TestDeployDockerAppSkipsRebuild(t *testing.T) {
+	var rebuilt, updated bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/rebuild"):
+			rebuilt = true
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"message":"Rebuild is only for apps built from git or an upload."}`)
+		case strings.HasSuffix(r.URL.Path, "/status"):
+			_, _ = io.WriteString(w, `{}`)
+		case strings.HasSuffix(r.URL.Path, "/apps/web") && r.Method == http.MethodPut:
+			updated = true
+			_, _ = io.WriteString(w, `{"name":"web","domains":[],"volumeMounts":[],"deploymentSource":{"type":"docker","docker":{"image":"nginx:2"}}}`)
+		case strings.HasSuffix(r.URL.Path, "/apps/web"):
+			_, _ = io.WriteString(w, `{"name":"web","domains":[],"volumeMounts":[],"deploymentSource":{"type":"docker","docker":{"image":"nginx:1"}}}`)
+		default:
+			_, _ = io.WriteString(w, `[]`)
+		}
+	}))
+	defer srv.Close()
+
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("HOSTIM_API_URL", srv.URL)
+	t.Setenv("HOSTIM_TOKEN", "hst_test")
+	t.Setenv("HOSTIM_PROJECT", "hpr-1")
+
+	root := newRootCmd(&cli{}, "")
+	root.SetOut(io.Discard)
+	root.SetErr(io.Discard)
+	root.SetArgs([]string{"deploy", "web", "--docker-image", "docker.io/nginx:2", "--wait=false"})
+	if err := root.Execute(); err != nil {
+		t.Fatalf("deploy: %v", err)
+	}
+	if !updated {
+		t.Error("the new image was not sent")
+	}
+	if rebuilt {
+		t.Error("deploy called rebuild on a docker app")
 	}
 }

@@ -175,17 +175,21 @@ func runDeploy(cmd *cobra.Command, c *cli, appName string, f *deployFlags) error
 				return err
 			}
 		}
-		reb, err := a.RebuildAppWithResponse(ctx, project, appName)
-		if err != nil {
-			return err
-		}
-		if err := checkResp(reb.StatusCode(), reb.Body); err != nil {
-			if srcType == string(api.UploadSource) && reb.StatusCode() == http.StatusConflict {
-				return fmt.Errorf("the uploaded source expired after 7 days; run `hostim deploy %s --source <dir>` again", appName)
+		// Docker image apps are not built: the update above rolls the pods when
+		// the image changed, and the API refuses a rebuild for them.
+		if srcType != string(api.Docker) {
+			reb, err := a.RebuildAppWithResponse(ctx, project, appName)
+			if err != nil {
+				return err
 			}
-			return err
+			if err := checkResp(reb.StatusCode(), reb.Body); err != nil {
+				if srcType == string(api.UploadSource) && reb.StatusCode() == http.StatusConflict {
+					return fmt.Errorf("the uploaded source expired after 7 days; run `hostim deploy %s --source <dir>` again", appName)
+				}
+				return err
+			}
+			c.progress(cmd, "Rebuilding %q...\n", appName)
 		}
-		c.progress(cmd, "Rebuilding %q...\n", appName)
 	} else {
 		if getResp.StatusCode() != 404 {
 			// A non-404 error is a real failure (auth, server), not "missing app".

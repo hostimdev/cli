@@ -9219,6 +9219,8 @@ type RebuildAppResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *GenericMessage
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *GenericMessage
 	// JSON401 the response for an HTTP 401 `application/json` response
 	JSON401 *GenericMessage
 	// JSON404 the response for an HTTP 404 `application/json` response
@@ -9232,6 +9234,11 @@ type RebuildAppResponse struct {
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r RebuildAppResponse) GetJSON200() *GenericMessage {
 	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r RebuildAppResponse) GetJSON400() *GenericMessage {
+	return r.JSON400
 }
 
 // GetJSON401 returns the response for an HTTP 401 `application/json` response
@@ -15331,6 +15338,13 @@ func ParseRebuildAppResponse(rsp *http.Response) (*RebuildAppResponse, error) {
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest GenericMessage
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest GenericMessage
