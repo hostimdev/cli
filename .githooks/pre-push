@@ -5,8 +5,7 @@
 # Skip once with `git push --no-verify`.
 set -e
 cd "$(git rev-parse --show-toplevel)"
-# CI installs @latest; match it so the version header does not cause drift.
-go install github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@latest
+# make generate runs the oapi-codegen version pinned in the Makefile, same as CI.
 make -s generate >/dev/null
 if ! git diff --quiet api/client.gen.go; then
 	echo "pre-push: api/client.gen.go is out of date with api.hostim.dev." >&2
