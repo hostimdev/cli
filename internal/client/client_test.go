@@ -47,6 +47,19 @@ func TestCheck(t *testing.T) {
 		t.Errorf("401 message = %v, want a `hostim login` hint", err)
 	}
 
+	// A limited token's 403 points at the console, not at `hostim login`.
+	err = Check(403, []byte(`{"error":"this API token lacks the create permission"}`))
+	if err == nil || !strings.Contains(err.Error(), "console.hostim.dev/api-tokens") ||
+		strings.Contains(err.Error(), "hostim login") {
+		t.Errorf("scoped 403 message = %v, want a console hint", err)
+	}
+
+	// Any other 403 explains itself.
+	err = Check(403, []byte(`{"error":"the project owner cannot be removed"}`))
+	if err == nil || err.Error() != "the project owner cannot be removed" {
+		t.Errorf("403 message = %v, want no hint", err)
+	}
+
 	// Statuses the user caused are left alone.
 	err = Check(404, []byte(`{"message":"app not found"}`))
 	if err == nil || err.Error() != "app not found" {

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/hostimdev/cli/api"
@@ -81,19 +82,22 @@ func (e *APIError) Error() string {
 	default:
 		msg = fmt.Sprintf("request failed with status %d", e.Status)
 	}
-	if h := statusHint(e.Status); h != "" {
+	if h := statusHint(e.Status, msg); h != "" {
 		return msg + "; " + h
 	}
 	return msg
 }
 
 // statusHint names the fix for the statuses whose cause is always the same,
-// whatever the command was. Every command reports API failures through Check,
-// so this is the only place that has to know.
-func statusHint(status int) string {
+// whatever the command was, and for a limited API token's 403. Other 403s
+// explain themselves. Every command reports API failures through Check, so
+// this is the only place that has to know.
+func statusHint(status int, msg string) string {
 	switch {
-	case status == http.StatusUnauthorized, status == http.StatusForbidden:
+	case status == http.StatusUnauthorized:
 		return "run `hostim login`, or pass --token / set HOSTIM_TOKEN"
+	case status == http.StatusForbidden && strings.HasPrefix(msg, "this API token"):
+		return "change the token's access at https://console.hostim.dev/api-tokens, or use a token with full access"
 	case status >= 500:
 		return "the API failed, not your request; retry in a moment"
 	}

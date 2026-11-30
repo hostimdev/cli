@@ -818,6 +818,13 @@ There is also a ready-made GitHub Action at
 Any other CI works the same way: export `HOSTIM_TOKEN` and `HOSTIM_PROJECT`,
 install the binary, run `hostim deploy` with `-o json`.
 
+Give CI its own token. In the console, under **Account Settings → API Tokens**,
+create one with only **Update**, limited to the app's project. It can deploy,
+rebuild and restart that project's apps, but it cannot create or delete
+anything, reach your other projects or manage your account. Add **Create** if
+the first run creates the app. Anything outside the token's access fails with
+error 403.
+
 ## Reporting problems
 
 If a Hostim tool, CLI command or API call returns a wrong or confusing result
