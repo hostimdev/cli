@@ -3,6 +3,11 @@ name: generate
 # Regenerates api/client.gen.go from the LIVE public spec at api.hostim.dev and
 # fails if the committed client has drifted (hand-edited, or the public API
 # changed). On a schedule it doubles as a live-API contract check.
+#
+# oapi-codegen is deliberately @latest here, not the Makefile pin that local runs
+# and the pre-push hook use: a new release turns this job red, which is the
+# signal to bump the pin and commit the regenerated client, rather than letting
+# the CLI drift behind. Trade-off: an upstream release can fail an unrelated PR.
 on:
   push:
     branches: [main]
@@ -20,7 +25,7 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Regenerate client from live spec
-        run: make generate
+        run: make generate OAPI_CODEGEN=github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@latest
       - name: Fail on drift
         run: |
           if ! git diff --exit-code api/client.gen.go; then

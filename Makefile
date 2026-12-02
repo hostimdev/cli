@@ -1,7 +1,8 @@
 SPEC_URL ?= https://api.hostim.dev/openapi.public.json
-# Pinned: the version header and the generated code change between releases,
-# so the hook, CI and local runs must all use the same one.
-OAPI_CODEGEN ?= github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.8.2
+# Pinned for local runs and the pre-push hook. CI overrides it with @latest on
+# purpose (see .github/workflows/generate.yml): a red generate job after an
+# oapi-codegen release means bump this pin and regenerate.
+OAPI_CODEGEN ?= github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.9.0
 BIN      ?= hostim
 PREFIX   ?= /usr/local
 VERSION  ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
