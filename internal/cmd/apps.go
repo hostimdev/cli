@@ -51,6 +51,9 @@ func appsListCmd(c *cli) *cobra.Command {
 			if resp.JSON200 != nil {
 				apps = *resp.JSON200
 			}
+			for i := range apps {
+				client.MaskAppEnv(&apps[i])
+			}
 			rows := make([][]string, 0, len(apps))
 			for _, a := range apps {
 				rows = append(rows, []string{
@@ -89,6 +92,7 @@ func appsGetCmd(c *cli) *cobra.Command {
 			if a == nil {
 				return client.ErrEmptyResponse
 			}
+			client.MaskAppEnv(a)
 			rows := [][]string{
 				{"Name", a.Name},
 				{"Source", string(a.DeploymentSource.Type)},

@@ -90,6 +90,7 @@ func newEnvCmd(c *cli) *cobra.Command {
 
 func envGetCmd(c *cli) *cobra.Command {
 	s := &envScope{}
+	var showValues bool
 	cmd := &cobra.Command{
 		Use:     "get",
 		Aliases: []string{"ls", "list"},
@@ -108,6 +109,9 @@ func envGetCmd(c *cli) *cobra.Command {
 				return err
 			}
 			sortVars(vars)
+			if !showValues {
+				client.MaskEnv(vars)
+			}
 			rows := make([][]string, 0, len(vars))
 			for _, v := range vars {
 				rows = append(rows, []string{v.Name, v.Value})
@@ -116,6 +120,7 @@ func envGetCmd(c *cli) *cobra.Command {
 		},
 	}
 	c.addEnvFlags(cmd, s)
+	cmd.Flags().BoolVar(&showValues, "show-values", false, "print the real values instead of "+client.Masked)
 	return cmd
 }
 

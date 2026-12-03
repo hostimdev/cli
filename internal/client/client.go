@@ -44,7 +44,7 @@ func New(r config.Resolved) (*api.ClientWithResponses, error) {
 		return nil
 	})
 	return api.NewClientWithResponses(r.APIURL, api.WithHTTPClient(httpClient), auth,
-		api.WithRequestEditorFn(userAgent))
+		api.WithRequestEditorFn(userAgent), api.WithRequestEditorFn(refuseMasked))
 }
 
 // NewAnonymous returns a client for the endpoints that take no token (the

@@ -72,11 +72,16 @@ func (s *Server) registerReadTools() {
 			if err != nil {
 				return nil, err
 			}
+			if resp.JSON200 != nil {
+				for i := range *resp.JSON200 {
+					client.MaskAppEnv(&(*resp.JSON200)[i])
+				}
+			}
 			return ok(resp.JSON200, resp.StatusCode(), resp.Body)
 		})
 
 	addRead(s.srv, "get_app", "Get app",
-		"Show one app's configuration: plan, replicas, port, domains, env vars, volumes and deployment source.",
+		"Show one app's configuration: plan, replicas, port, domains, env var names (values are masked), volumes and deployment source.",
 		func(ctx context.Context, in appArgs) (any, error) {
 			id, err := s.projectID(ctx, in.Project)
 			if err != nil {
@@ -86,6 +91,7 @@ func (s *Server) registerReadTools() {
 			if err != nil {
 				return nil, err
 			}
+			client.MaskAppEnv(resp.JSON200)
 			return ok(resp.JSON200, resp.StatusCode(), resp.Body)
 		})
 

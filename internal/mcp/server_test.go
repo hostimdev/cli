@@ -43,7 +43,7 @@ func (ta *testAPI) register() http.Handler {
 	mux.HandleFunc("/api/projects/hpr-1/apps/web", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.Method == http.MethodGet {
-			_, _ = io.WriteString(w, `{"name":"web","plan":"sa-1-1","domains":[],"volumeMounts":[],"deploymentSource":{"type":"upload","upload":{"sha256":"old","dockerfilepath":"Dockerfile"}}}`)
+			_, _ = io.WriteString(w, `{"name":"web","plan":"sa-1-1","domains":[],"volumeMounts":[],"envVars":[{"name":"DB_PASSWORD","value":"s3cr3t"}],"deploymentSource":{"type":"upload","upload":{"sha256":"old","dockerfilepath":"Dockerfile"}}}`)
 			return
 		}
 		body, _ := io.ReadAll(r.Body)
@@ -406,5 +406,23 @@ func TestCreateBackupStartsRun(t *testing.T) {
 	}
 	if ta.lastBackupBody["kind"] != "postgres" || ta.lastBackupBody["name"] != "db1" {
 		t.Errorf("resource backup body = %v", ta.lastBackupBody)
+	}
+}
+
+func TestGetAppMasksEnvValues(t *testing.T) {
+	session, _ := connect(t, false)
+	res, err := session.CallTool(t.Context(), &sdk.CallToolParams{Name: "get_app", Arguments: map[string]any{"project": "demo", "app": "web"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.IsError {
+		t.Fatalf("get_app failed: %v", res.Content)
+	}
+	b, _ := json.Marshal(res)
+	if strings.Contains(string(b), "s3cr3t") {
+		t.Errorf("get_app leaked the env value: %s", b)
+	}
+	if !strings.Contains(string(b), "DB_PASSWORD") {
+		t.Errorf("get_app dropped the env name: %s", b)
 	}
 }

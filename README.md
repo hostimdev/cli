@@ -375,8 +375,17 @@ built from git; an app that runs a prebuilt docker image has no build logs.
 Environment variables belong either to one app (`-a/--app`) or to the whole
 project (`--global`). Apps see the global set plus their own.
 
+`env get` masks every value as `********`, so secrets do not end up in a
+terminal log or an agent's context. Add `--show-values` to print the real
+values. `apps get -o json`, `apps ls -o json` and the MCP `list_apps` and
+`get_app` tools mask them the same way. `env pull` writes the real values,
+since a `.env` file is its purpose. The CLI refuses to send `********` as a
+value, so a masked value copied back into `env set`, `deploy --env` or a
+template cannot overwrite the real secret.
+
 ```sh
 hostim env get -a web
+hostim env get -a web --show-values           # real values instead of ********
 hostim env get --global -o json
 hostim env set KEY=VALUE OTHER=2 -a web       # merges with existing vars
 hostim env set SENTRY_DSN=... --global
@@ -394,7 +403,7 @@ To reach another app in the same project, use its internal DNS name
 "Internal DNS". Apps without an HTTP port have none.
 
 Values can reference database variables with `$(...)`, also inside a longer
-value such as a DSN. They are expanded at container start, so `hostim env get`
+value such as a DSN. They are expanded at container start, so `hostim env get --show-values`
 shows the literal text. See [Placeholders in envVars](#placeholders-in-envvars)
 for every variable name.
 
@@ -648,7 +657,8 @@ binary, the same token and the same public API as every other command.
 Read-only tools are always available: `list_projects`, `list_apps`, `get_app`,
 `get_app_status`, `get_app_logs`, `get_app_events`, `list_databases`,
 `get_database_credentials`, `list_volumes`, `list_backups`, `list_regions`,
-`list_templates` and `list_region_plans`. Tools that create, change or delete
+`list_templates` and `list_region_plans`. `list_apps` and `get_app` mask env
+var values as `********`; there is no tool that returns them. Tools that create, change or delete
 anything — projects, apps, databases, volumes, env vars, domains, backups and
 backup downloads — are only registered with `--allow-write`. `create_app` can
 also upload a local directory with `source.type: upload`, and
@@ -764,8 +774,8 @@ the API is already the real secret:
 ```
 
 `$(NAME)` references another variable present in the container. These are
-expanded at container start, not by the CLI, so `hostim env get` still shows the
-literal `$(...)` text — that is expected, and the app sees the resolved value:
+expanded at container start, not by the CLI, so `hostim env get --show-values` still
+shows the literal `$(...)` text — that is expected, and the app sees the resolved value:
 
 - `$(BUILTIN_DOMAIN)` — the app's built-in hostname, without a scheme
   (`myapp-abc123.hostim.app`).
