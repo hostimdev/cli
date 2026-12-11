@@ -43,6 +43,10 @@ var errDownloadInterrupted = errors.New("stopped waiting for the download; run t
 // with Ctrl-C. The run keeps going on the server.
 var errBackupWaitInterrupted = errors.New("stopped waiting; the backup keeps running")
 
+// errRestoreWaitInterrupted is returned when the user stops waiting for a
+// restore with Ctrl-C. The restore keeps running on the server.
+var errRestoreWaitInterrupted = errors.New("stopped waiting; the restore keeps running")
+
 // errExpiredURL marks a 403 from the pre-signed URL, which means it expired and
 // a fresh one is needed.
 type errExpiredURL struct{}
@@ -58,12 +62,14 @@ func (e permanentDownloadError) Unwrap() error { return e.err }
 func newBackupsCmd(c *cli) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "backups",
-		Short: "List, create and download a project's backups",
+		Short: "List, create, download and restore a project's backups",
 	}
 	cmd.AddCommand(
 		backupsListCmd(c),
 		backupsCreateCmd(c),
 		backupsDownloadCmd(c),
+		backupsRestoreCmd(c),
+		backupsRestoresCmd(c),
 	)
 	// Bare `hostim backups` shows the overview.
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {

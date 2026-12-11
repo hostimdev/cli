@@ -25,6 +25,8 @@ type testAPI struct {
 	lastBackupBody map[string]any
 	lastUploadBody api.UploadRequest
 	lastRebuild    bool
+	lastRestore    map[string]any
+	lastRestoreQ   string
 }
 
 func (ta *testAPI) register() http.Handler {
@@ -88,6 +90,23 @@ func (ta *testAPI) register() http.Handler {
 	mux.HandleFunc("/api/projects/hpr-1/backups/bk-1/download", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, `{"id":"bk-1","phase":"Succeeded","fileName":"backup.tar","sizeBytes":1024,"url":"https://example.com/dl","expiresAt":"2026-01-02T00:00:00Z"}`)
+	})
+	mux.HandleFunc("/api/projects/hpr-1/restores", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodPost {
+			body, _ := io.ReadAll(r.Body)
+			_ = json.Unmarshal(body, &ta.lastRestore)
+			if ta.lastRestore["name"] == "taken" {
+				w.WriteHeader(http.StatusConflict)
+				_, _ = io.WriteString(w, `{"message":"a database named taken already exists"}`)
+				return
+			}
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = io.WriteString(w, `{"name":"restore-1","backupId":"bk-1","kind":"postgres","sourceName":"db1","targetName":"db1-copy","phase":"Pending","message":"waiting for storage","createdAt":"2026-01-01T00:00:00Z"}`)
+			return
+		}
+		ta.lastRestoreQ = r.URL.RawQuery
+		_, _ = io.WriteString(w, `{"items":[{"name":"restore-1","backupId":"bk-1","kind":"postgres","sourceName":"db1","targetName":"db1-copy","phase":"Failed","error":"snapshot not found","createdAt":"2026-01-01T00:00:00Z"}]}`)
 	})
 	return mux
 }
@@ -406,6 +425,115 @@ func TestCreateBackupStartsRun(t *testing.T) {
 	}
 	if ta.lastBackupBody["kind"] != "postgres" || ta.lastBackupBody["name"] != "db1" {
 		t.Errorf("resource backup body = %v", ta.lastBackupBody)
+	}
+}
+
+func TestRestoreBackupStartsRestore(t *testing.T) {
+	session, ta := connect(t, true)
+
+	res, err := session.CallTool(t.Context(), &sdk.CallToolParams{
+		Name:      "restore_backup",
+		Arguments: map[string]any{"project": "demo", "backup_id": "bk-1", "name": "db1-copy"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.IsError {
+		t.Fatalf("restore_backup failed: %v", res.Content)
+	}
+	if ta.lastRestore["backupId"] != "bk-1" || ta.lastRestore["name"] != "db1-copy" {
+		t.Errorf("restore body = %v", ta.lastRestore)
+	}
+	b, _ := json.Marshal(res.StructuredContent)
+	if !strings.Contains(string(b), "restore-1") || !strings.Contains(string(b), "Pending") {
+		t.Errorf("restore payload = %s", b)
+	}
+}
+
+func TestRestoreBackupReportsServerError(t *testing.T) {
+	session, _ := connect(t, true)
+
+	res, err := session.CallTool(t.Context(), &sdk.CallToolParams{
+		Name:      "restore_backup",
+		Arguments: map[string]any{"project": "demo", "backup_id": "bk-1", "name": "taken"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.IsError {
+		t.Fatal("restore_backup into a used name must be a tool error")
+	}
+	b, _ := json.Marshal(res.Content)
+	if !strings.Contains(string(b), "already exists") {
+		t.Errorf("error = %s, want the server message", b)
+	}
+}
+
+func TestRestoreToolsAreGated(t *testing.T) {
+	readOnly, _ := connect(t, false)
+	names := toolNames(t, readOnly)
+	if !names["list_restores"] {
+		t.Error("read-only server is missing list_restores")
+	}
+	if names["restore_backup"] {
+		t.Error("restore_backup is exposed without allow-write")
+	}
+	writable, _ := connect(t, true)
+	if !toolNames(t, writable)["restore_backup"] {
+		t.Error("restore_backup is missing with allow-write")
+	}
+}
+
+func TestListRestores(t *testing.T) {
+	session, ta := connect(t, false)
+
+	res, err := session.CallTool(t.Context(), &sdk.CallToolParams{
+		Name:      "list_restores",
+		Arguments: map[string]any{"project": "demo"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.IsError {
+		t.Fatalf("list_restores failed: %v", res.Content)
+	}
+	b, _ := json.Marshal(res.StructuredContent)
+	if !strings.Contains(string(b), "snapshot not found") || !strings.Contains(string(b), "db1-copy") {
+		t.Errorf("payload = %s", b)
+	}
+	if ta.lastRestoreQ != "" {
+		t.Errorf("query = %q, want none", ta.lastRestoreQ)
+	}
+
+	res, err = session.CallTool(t.Context(), &sdk.CallToolParams{
+		Name:      "list_restores",
+		Arguments: map[string]any{"project": "demo", "kind": "postgres", "name": "db1-copy"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.IsError {
+		t.Fatalf("list_restores filtered failed: %v", res.Content)
+	}
+	if !strings.Contains(ta.lastRestoreQ, "kind=postgres") || !strings.Contains(ta.lastRestoreQ, "name=db1-copy") {
+		t.Errorf("query = %q, want kind and name", ta.lastRestoreQ)
+	}
+}
+
+func TestListRestoresValidatesFilter(t *testing.T) {
+	session, _ := connect(t, false)
+	for _, args := range []map[string]any{
+		{"project": "demo", "kind": "postgres"},
+		{"project": "demo", "name": "db1-copy"},
+		{"project": "demo", "kind": "redis", "name": "x"},
+	} {
+		res, err := session.CallTool(t.Context(), &sdk.CallToolParams{Name: "list_restores", Arguments: args})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !res.IsError {
+			t.Errorf("list_restores %v should fail", args)
+		}
 	}
 }
 

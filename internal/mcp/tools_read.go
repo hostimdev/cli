@@ -44,6 +44,12 @@ type regionArgs struct {
 	Region string `json:"region" jsonschema:"region name; list them with list_regions"`
 }
 
+type listRestoresArgs struct {
+	Project string `json:"project" jsonschema:"project name or hpr-... ID; list them with list_projects"`
+	Kind    string `json:"kind,omitempty" jsonschema:"kind of the new resource: postgres, mysql or volume; pass together with name to list one restore"`
+	Name    string `json:"name,omitempty" jsonschema:"name of the new database or volume; pass together with kind to list one restore"`
+}
+
 type listBackupsArgs struct {
 	Project string `json:"project" jsonschema:"project name or hpr-... ID; list them with list_projects"`
 	Kind    string `json:"kind,omitempty" jsonschema:"resource kind: postgres, mysql or volume; pass together with name to list one resource"`
@@ -263,6 +269,32 @@ func (s *Server) registerReadTools() {
 			default:
 				return nil, fmt.Errorf("pass both kind and name to list one resource, or neither for the overview")
 			}
+		})
+
+	addRead(s.srv, "list_restores", "List restores",
+		"List a project's backup restores, newest first, with phase (Pending, Running, Succeeded or Failed), message (why a Pending restore waits), error (why a restore failed), sourceName and targetName (the new database or volume). Finished restores are kept for 7 days. Pass kind and name together to list only the restore into the new database or volume with that name.",
+		func(ctx context.Context, in listRestoresArgs) (any, error) {
+			id, err := s.projectID(ctx, in.Project)
+			if err != nil {
+				return nil, err
+			}
+			params := &api.ListRestoresParams{}
+			switch {
+			case in.Kind == "" && in.Name == "":
+			case in.Kind != "" && in.Name != "":
+				kind := api.ListRestoresParamsKind(in.Kind)
+				if !kind.Valid() {
+					return nil, fmt.Errorf("kind must be postgres, mysql or volume, got %q", in.Kind)
+				}
+				params.Kind, params.Name = &kind, &in.Name
+			default:
+				return nil, fmt.Errorf("pass both kind and name to list the restores into one new resource, or neither for all")
+			}
+			resp, err := s.api.ListRestoresWithResponse(ctx, id, params)
+			if err != nil {
+				return nil, err
+			}
+			return ok(resp.JSON200, resp.StatusCode(), resp.Body)
 		})
 
 	addRead(s.srv, "list_regions", "List regions",

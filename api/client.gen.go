@@ -387,6 +387,27 @@ func (e ProjectAccessLevel) Valid() bool {
 	}
 }
 
+// Defines values for RestoreKind.
+const (
+	RestoreKindMysql    RestoreKind = "mysql"
+	RestoreKindPostgres RestoreKind = "postgres"
+	RestoreKindVolume   RestoreKind = "volume"
+)
+
+// Valid indicates whether the value is a known member of the RestoreKind enum.
+func (e RestoreKind) Valid() bool {
+	switch e {
+	case RestoreKindMysql:
+		return true
+	case RestoreKindPostgres:
+		return true
+	case RestoreKindVolume:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetAppLogsParamsLogType.
 const (
 	GetAppLogsParamsLogTypeBuild  GetAppLogsParamsLogType = "build"
@@ -420,6 +441,27 @@ func (e ListBackupsParamsKind) Valid() bool {
 	case ListBackupsParamsKindPostgres:
 		return true
 	case ListBackupsParamsKindVolume:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListRestoresParamsKind.
+const (
+	ListRestoresParamsKindMysql    ListRestoresParamsKind = "mysql"
+	ListRestoresParamsKindPostgres ListRestoresParamsKind = "postgres"
+	ListRestoresParamsKindVolume   ListRestoresParamsKind = "volume"
+)
+
+// Valid indicates whether the value is a known member of the ListRestoresParamsKind enum.
+func (e ListRestoresParamsKind) Valid() bool {
+	switch e {
+	case ListRestoresParamsKindMysql:
+		return true
+	case ListRestoresParamsKindPostgres:
+		return true
+	case ListRestoresParamsKindVolume:
 		return true
 	default:
 		return false
@@ -1141,6 +1183,59 @@ type Region struct {
 	Name        *string `json:"name,omitempty"`
 }
 
+// Restore One restore of a backup into a new database or volume. The live source is never touched.
+type Restore struct {
+	// BackupId The restic short snapshot ID of the backup that is restored
+	BackupId string `json:"backupId"`
+
+	// CompletedAt When the restore finished
+	CompletedAt *time.Time `json:"completedAt,omitempty"`
+
+	// CreatedAt When the restore was requested
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Error The reason the restore failed
+	Error *string `json:"error,omitempty"`
+
+	// Kind What is restored, and the kind of the new resource
+	Kind RestoreKind `json:"kind"`
+
+	// Message Why a Pending restore is waiting
+	Message *string `json:"message,omitempty"`
+
+	// Name The name of the Restore custom resource
+	Name string `json:"name"`
+
+	// Phase Pending, Running, Succeeded or Failed
+	Phase string `json:"phase"`
+
+	// SourceName The name of the database or volume the backup was taken from
+	SourceName string `json:"sourceName"`
+
+	// StartedAt When the load started
+	StartedAt *time.Time `json:"startedAt,omitempty"`
+
+	// TargetName The name of the new database or volume
+	TargetName string `json:"targetName"`
+}
+
+// RestoreKind What is restored, and the kind of the new resource
+type RestoreKind string
+
+// RestoreList The restores of a project, newest first. Finished restores are kept for 7 days.
+type RestoreList struct {
+	Items []Restore `json:"items"`
+}
+
+// RestoreRequest Restores one backup into a new database or volume with the given name.
+type RestoreRequest struct {
+	// BackupId The restic short snapshot ID of the backup, as listed by the backups endpoint
+	BackupId string `json:"backupId"`
+
+	// Name Name of the new database or volume. It must not exist yet.
+	Name string `json:"name"`
+}
+
 // SshKey A public SSH key authorized on the project's bastion
 type SshKey struct {
 	// AddedBy The email of the user who added the key
@@ -1310,6 +1405,18 @@ type GetProjectEventsParams struct {
 // SetGlobalEnvJSONBody defines body for SetGlobalEnv for application/json ContentType.
 type SetGlobalEnvJSONBody = []EnvVar
 
+// ListRestoresParams defines parameters for ListRestores.
+type ListRestoresParams struct {
+	// Kind Only restores into a new resource of this kind
+	Kind *ListRestoresParamsKind `form:"kind,omitempty" json:"kind,omitempty"`
+
+	// Name Only restores into the new resource with this name
+	Name *string `form:"name,omitempty" json:"name,omitempty"`
+}
+
+// ListRestoresParamsKind defines parameters for ListRestores.
+type ListRestoresParamsKind string
+
 // ParseDockerComposeJSONBody defines body for ParseDockerCompose for application/json ContentType.
 type ParseDockerComposeJSONBody struct {
 	// ComposeYAML Raw Docker Compose YAML content
@@ -1368,6 +1475,9 @@ type CreateRedisJSONRequestBody = Redis
 
 // UpdateRedisJSONRequestBody defines body for UpdateRedis for application/json ContentType.
 type UpdateRedisJSONRequestBody = Redis
+
+// CreateRestoreJSONRequestBody defines body for CreateRestore for application/json ContentType.
+type CreateRestoreJSONRequestBody = RestoreRequest
 
 // CreateUploadJSONRequestBody defines body for CreateUpload for application/json ContentType.
 type CreateUploadJSONRequestBody = UploadRequest
@@ -1937,6 +2047,38 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /api/projects/{projectName}/redises/{redisName}/status (the `GetRedisStatus` operationId).
 	GetRedisStatus(ctx context.Context, projectName string, redisName string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListRestores List the restores of a project
+	//
+	// Returns the restores of the project, newest first, including finished ones for 7 days. With kind and name, only the restores whose new resource has that kind and name.
+	//
+	// Corresponds with GET /api/projects/{projectName}/restores (the `ListRestores` operationId).
+	ListRestores(ctx context.Context, projectName string, params *ListRestoresParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateRestoreWithBody Restore a backup into a new database or volume
+	//
+	// Creates a new database or volume with the given name, of the same kind and plan (and size) as the backup's source, and loads the backup into it. The live source is never touched, and the source must still exist. The new resource is billed like any other. Returns 404 when the backup does not exist. Returns 409 when the name is taken, the source no longer exists, backups are not enabled, or two restores are already running.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/projects/{projectName}/restores (the `CreateRestore` operationId).
+	CreateRestoreWithBody(ctx context.Context, projectName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateRestore Restore a backup into a new database or volume
+	//
+	// Creates a new database or volume with the given name, of the same kind and plan (and size) as the backup's source, and loads the backup into it. The live source is never touched, and the source must still exist. The new resource is billed like any other. Returns 404 when the backup does not exist. Returns 409 when the name is taken, the source no longer exists, backups are not enabled, or two restores are already running.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/projects/{projectName}/restores (the `CreateRestore` operationId).
+	CreateRestore(ctx context.Context, projectName string, body CreateRestoreJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetRestore Get a restore
+	//
+	// Returns the state of one restore.
+	//
+	// Corresponds with GET /api/projects/{projectName}/restores/{restoreName} (the `GetRestore` operationId).
+	GetRestore(ctx context.Context, projectName string, restoreName string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DeleteProjectSshKey Delete an SSH key
 	//
@@ -3333,6 +3475,78 @@ func (c *Client) GetRedisEnv(ctx context.Context, projectName string, redisName 
 // Corresponds with GET /api/projects/{projectName}/redises/{redisName}/status (the `GetRedisStatus` operationId).
 func (c *Client) GetRedisStatus(ctx context.Context, projectName string, redisName string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetRedisStatusRequest(c.Server, projectName, redisName)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListRestores List the restores of a project
+//
+// Returns the restores of the project, newest first, including finished ones for 7 days. With kind and name, only the restores whose new resource has that kind and name.
+//
+// Corresponds with GET /api/projects/{projectName}/restores (the `ListRestores` operationId).
+func (c *Client) ListRestores(ctx context.Context, projectName string, params *ListRestoresParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListRestoresRequest(c.Server, projectName, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateRestoreWithBody Restore a backup into a new database or volume
+//
+// Creates a new database or volume with the given name, of the same kind and plan (and size) as the backup's source, and loads the backup into it. The live source is never touched, and the source must still exist. The new resource is billed like any other. Returns 404 when the backup does not exist. Returns 409 when the name is taken, the source no longer exists, backups are not enabled, or two restores are already running.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/projects/{projectName}/restores (the `CreateRestore` operationId).
+func (c *Client) CreateRestoreWithBody(ctx context.Context, projectName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateRestoreRequestWithBody(c.Server, projectName, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateRestore Restore a backup into a new database or volume
+//
+// Creates a new database or volume with the given name, of the same kind and plan (and size) as the backup's source, and loads the backup into it. The live source is never touched, and the source must still exist. The new resource is billed like any other. Returns 404 when the backup does not exist. Returns 409 when the name is taken, the source no longer exists, backups are not enabled, or two restores are already running.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/projects/{projectName}/restores (the `CreateRestore` operationId).
+func (c *Client) CreateRestore(ctx context.Context, projectName string, body CreateRestoreJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateRestoreRequest(c.Server, projectName, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetRestore Get a restore
+//
+// Returns the state of one restore.
+//
+// Corresponds with GET /api/projects/{projectName}/restores/{restoreName} (the `GetRestore` operationId).
+func (c *Client) GetRestore(ctx context.Context, projectName string, restoreName string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetRestoreRequest(c.Server, projectName, restoreName)
 	if err != nil {
 		return nil, err
 	}
@@ -6491,6 +6705,167 @@ func NewGetRedisStatusRequest(server string, projectName string, redisName strin
 	return req, nil
 }
 
+// NewListRestoresRequest constructs an http.Request for the ListRestores method
+func NewListRestoresRequest(server string, projectName string, params *ListRestoresParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectName", projectName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/projects/" + pathParam0 + "/restores"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Kind != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "kind", *params.Kind, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Name != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "name", *params.Name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateRestoreRequest calls the generic CreateRestore builder with application/json body
+func NewCreateRestoreRequest(server string, projectName string, body CreateRestoreJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateRestoreRequestWithBody(server, projectName, "application/json", bodyReader)
+}
+
+// NewCreateRestoreRequestWithBody constructs an http.Request for the CreateRestore method, with any body, and a specified content type
+func NewCreateRestoreRequestWithBody(server string, projectName string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectName", projectName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/projects/" + pathParam0 + "/restores"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetRestoreRequest constructs an http.Request for the GetRestore method
+func NewGetRestoreRequest(server string, projectName string, restoreName string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectName", projectName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "restoreName", restoreName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/projects/" + pathParam0 + "/restores/" + pathParam1
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewDeleteProjectSshKeyRequest constructs an http.Request for the DeleteProjectSshKey method
 func NewDeleteProjectSshKeyRequest(server string, projectName string, keyId int) (*http.Request, error) {
 	var err error
@@ -7822,6 +8197,42 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /api/projects/{projectName}/redises/{redisName}/status (the `GetRedisStatus` operationId).
 	GetRedisStatusWithResponse(ctx context.Context, projectName string, redisName string, reqEditors ...RequestEditorFn) (*GetRedisStatusResponse, error)
+
+	// ListRestoresWithResponse List the restores of a project
+	//
+	// Returns the restores of the project, newest first, including finished ones for 7 days. With kind and name, only the restores whose new resource has that kind and name.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/projects/{projectName}/restores (the `ListRestores` operationId).
+	ListRestoresWithResponse(ctx context.Context, projectName string, params *ListRestoresParams, reqEditors ...RequestEditorFn) (*ListRestoresResponse, error)
+
+	// CreateRestoreWithBodyWithResponse Restore a backup into a new database or volume
+	//
+	// Creates a new database or volume with the given name, of the same kind and plan (and size) as the backup's source, and loads the backup into it. The live source is never touched, and the source must still exist. The new resource is billed like any other. Returns 404 when the backup does not exist. Returns 409 when the name is taken, the source no longer exists, backups are not enabled, or two restores are already running.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/projects/{projectName}/restores (the `CreateRestore` operationId).
+	CreateRestoreWithBodyWithResponse(ctx context.Context, projectName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateRestoreResponse, error)
+
+	// CreateRestoreWithResponse Restore a backup into a new database or volume
+	//
+	// Creates a new database or volume with the given name, of the same kind and plan (and size) as the backup's source, and loads the backup into it. The live source is never touched, and the source must still exist. The new resource is billed like any other. Returns 404 when the backup does not exist. Returns 409 when the name is taken, the source no longer exists, backups are not enabled, or two restores are already running.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/projects/{projectName}/restores (the `CreateRestore` operationId).
+	CreateRestoreWithResponse(ctx context.Context, projectName string, body CreateRestoreJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateRestoreResponse, error)
+
+	// GetRestoreWithResponse Get a restore
+	//
+	// Returns the state of one restore.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/projects/{projectName}/restores/{restoreName} (the `GetRestore` operationId).
+	GetRestoreWithResponse(ctx context.Context, projectName string, restoreName string, reqEditors ...RequestEditorFn) (*GetRestoreResponse, error)
 
 	// DeleteProjectSshKeyWithResponse Delete an SSH key
 	//
@@ -11885,6 +12296,206 @@ func (r GetRedisStatusResponse) ContentType() string {
 	return ""
 }
 
+type ListRestoresResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *RestoreList
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *GenericMessage
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *GenericMessage
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *GenericMessage
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListRestoresResponse) GetJSON200() *RestoreList {
+	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListRestoresResponse) GetJSON401() *GenericMessage {
+	return r.JSON401
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ListRestoresResponse) GetJSON404() *GenericMessage {
+	return r.JSON404
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r ListRestoresResponse) GetJSON500() *GenericMessage {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r ListRestoresResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListRestoresResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListRestoresResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListRestoresResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CreateRestoreResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON202 the response for an HTTP 202 `application/json` response
+	JSON202 *Restore
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *GenericMessage
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *GenericMessage
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *GenericMessage
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *GenericMessage
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *GenericMessage
+}
+
+// GetJSON202 returns the response for an HTTP 202 `application/json` response
+func (r CreateRestoreResponse) GetJSON202() *Restore {
+	return r.JSON202
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r CreateRestoreResponse) GetJSON400() *GenericMessage {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r CreateRestoreResponse) GetJSON401() *GenericMessage {
+	return r.JSON401
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r CreateRestoreResponse) GetJSON404() *GenericMessage {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r CreateRestoreResponse) GetJSON409() *GenericMessage {
+	return r.JSON409
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r CreateRestoreResponse) GetJSON500() *GenericMessage {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateRestoreResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateRestoreResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateRestoreResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateRestoreResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetRestoreResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Restore
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *GenericMessage
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *GenericMessage
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *GenericMessage
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetRestoreResponse) GetJSON200() *Restore {
+	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetRestoreResponse) GetJSON401() *GenericMessage {
+	return r.JSON401
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetRestoreResponse) GetJSON404() *GenericMessage {
+	return r.JSON404
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetRestoreResponse) GetJSON500() *GenericMessage {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r GetRestoreResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetRestoreResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetRestoreResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetRestoreResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type DeleteProjectSshKeyResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -14061,6 +14672,66 @@ func (c *ClientWithResponses) GetRedisStatusWithResponse(ctx context.Context, pr
 		return nil, err
 	}
 	return ParseGetRedisStatusResponse(rsp)
+}
+
+// ListRestoresWithResponse List the restores of a project
+//
+// Returns the restores of the project, newest first, including finished ones for 7 days. With kind and name, only the restores whose new resource has that kind and name.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/projects/{projectName}/restores (the `ListRestores` operationId).
+func (c *ClientWithResponses) ListRestoresWithResponse(ctx context.Context, projectName string, params *ListRestoresParams, reqEditors ...RequestEditorFn) (*ListRestoresResponse, error) {
+	rsp, err := c.ListRestores(ctx, projectName, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListRestoresResponse(rsp)
+}
+
+// CreateRestoreWithBodyWithResponse Restore a backup into a new database or volume
+//
+// Creates a new database or volume with the given name, of the same kind and plan (and size) as the backup's source, and loads the backup into it. The live source is never touched, and the source must still exist. The new resource is billed like any other. Returns 404 when the backup does not exist. Returns 409 when the name is taken, the source no longer exists, backups are not enabled, or two restores are already running.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/projects/{projectName}/restores (the `CreateRestore` operationId).
+func (c *ClientWithResponses) CreateRestoreWithBodyWithResponse(ctx context.Context, projectName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateRestoreResponse, error) {
+	rsp, err := c.CreateRestoreWithBody(ctx, projectName, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateRestoreResponse(rsp)
+}
+
+// CreateRestoreWithResponse Restore a backup into a new database or volume
+//
+// Creates a new database or volume with the given name, of the same kind and plan (and size) as the backup's source, and loads the backup into it. The live source is never touched, and the source must still exist. The new resource is billed like any other. Returns 404 when the backup does not exist. Returns 409 when the name is taken, the source no longer exists, backups are not enabled, or two restores are already running.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/projects/{projectName}/restores (the `CreateRestore` operationId).
+func (c *ClientWithResponses) CreateRestoreWithResponse(ctx context.Context, projectName string, body CreateRestoreJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateRestoreResponse, error) {
+	rsp, err := c.CreateRestore(ctx, projectName, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateRestoreResponse(rsp)
+}
+
+// GetRestoreWithResponse Get a restore
+//
+// Returns the state of one restore.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/projects/{projectName}/restores/{restoreName} (the `GetRestore` operationId).
+func (c *ClientWithResponses) GetRestoreWithResponse(ctx context.Context, projectName string, restoreName string, reqEditors ...RequestEditorFn) (*GetRestoreResponse, error) {
+	rsp, err := c.GetRestore(ctx, projectName, restoreName, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetRestoreResponse(rsp)
 }
 
 // DeleteProjectSshKeyWithResponse Delete an SSH key
@@ -17325,6 +17996,161 @@ func ParseGetRedisStatusResponse(rsp *http.Response) (*GetRedisStatusResponse, e
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest RedisStatus
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest GenericMessage
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest GenericMessage
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest GenericMessage
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListRestoresResponse parses an HTTP response from a ListRestoresWithResponse call
+func ParseListRestoresResponse(rsp *http.Response) (*ListRestoresResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListRestoresResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest RestoreList
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest GenericMessage
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest GenericMessage
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest GenericMessage
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateRestoreResponse parses an HTTP response from a CreateRestoreWithResponse call
+func ParseCreateRestoreResponse(rsp *http.Response) (*CreateRestoreResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateRestoreResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
+		var dest Restore
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON202 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest GenericMessage
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest GenericMessage
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest GenericMessage
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest GenericMessage
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest GenericMessage
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetRestoreResponse parses an HTTP response from a GetRestoreWithResponse call
+func ParseGetRestoreResponse(rsp *http.Response) (*GetRestoreResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetRestoreResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Restore
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

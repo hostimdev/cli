@@ -528,6 +528,9 @@ hostim backups ls main --kind postgres   # skip the kind lookup
 hostim backups download 1a2b3c4d               # prepare, then download
 hostim backups download --latest data          # the newest backup of one resource
 hostim backups download 1a2b3c4d -f -           # write to stdout (no resume)
+hostim backups restore 1a2b3c4d --as data-copy  # restore into a NEW database or volume
+hostim backups restore 1a2b3c4d --as data-copy --wait   # and wait until it is ready
+hostim backups restores                         # the project's restores and their phase
 ```
 
 `hostim backups` lists every database and volume with the time of its last
@@ -543,6 +546,17 @@ skips the ID lookup and takes the newest backup. `hostim backups download` prepa
 first, which can take minutes for a large backup, then downloads it. If the
 transfer is interrupted, run the same command again: it resumes from the partial
 `<file>.part` on disk. `-f -` writes to stdout and cannot resume.
+
+`hostim backups restore <id> --as <new-name>` restores a backup into a new
+database or volume. It has the same plan as the source, so it is billed like any
+other database or volume. The source is not changed, and nothing is overwritten.
+The name must not be in use. Without `--wait` the command returns at once; follow
+the restore with `hostim backups restores`. With `--wait` it polls until the
+restore finishes and exits non-zero if it failed. Ctrl-C stops the wait, not the
+restore. If a restore fails, the new resource exists but may be empty or
+incomplete: delete it (`hostim db postgres rm`, `hostim db mysql rm` or
+`hostim volumes rm`) or restore again under another name. Finished restores
+are listed for 7 days.
 
 Downloads are compressed with zstd. A database backup is a `.sql.zst` file
 (unpack with `zstd -d <file>`), a volume backup a `.tar.zst` archive (unpack
@@ -656,11 +670,11 @@ binary, the same token and the same public API as every other command.
 
 Read-only tools are always available: `list_projects`, `list_apps`, `get_app`,
 `get_app_status`, `get_app_logs`, `get_app_events`, `list_databases`,
-`get_database_credentials`, `list_volumes`, `list_backups`, `list_regions`,
+`get_database_credentials`, `list_volumes`, `list_backups`, `list_restores`, `list_regions`,
 `list_templates` and `list_region_plans`. `list_apps` and `get_app` mask env
 var values as `********`; there is no tool that returns them. Tools that create, change or delete
-anything — projects, apps, databases, volumes, env vars, domains, backups and
-backup downloads — are only registered with `--allow-write`. `create_app` can
+anything — projects, apps, databases, volumes, env vars, domains, backups,
+backup downloads and backup restores — are only registered with `--allow-write`. `create_app` can
 also upload a local directory with `source.type: upload`, and
 `deploy_app_source` re-uploads one for an existing upload app.
 

@@ -137,6 +137,12 @@ type createBackupArgs struct {
 	Name    string `json:"name,omitempty" jsonschema:"database or volume name; pass together with kind to back up one resource"`
 }
 
+type restoreBackupArgs struct {
+	Project  string `json:"project" jsonschema:"project name or hpr-... ID; list them with list_projects"`
+	BackupId string `json:"backup_id" jsonschema:"backup ID; list them with list_backups (pass kind and name)"`
+	Name     string `json:"name" jsonschema:"name of the NEW database or volume to create; it must not exist yet"`
+}
+
 func (s *Server) registerWriteTools() {
 	addWrite(s.srv, "create_project", "Create project",
 		"Create a new project in a region. A project is the container every app, database and volume lives in.",
@@ -533,6 +539,20 @@ func (s *Server) registerWriteTools() {
 				return nil, fmt.Errorf("pass both kind and name to back up one resource, or neither for the whole project")
 			}
 			resp, err := s.api.CreateBackupWithResponse(ctx, id, body)
+			if err != nil {
+				return nil, err
+			}
+			return ok(resp.JSON202, resp.StatusCode(), resp.Body)
+		})
+
+	addWrite(s.srv, "restore_backup", "Restore backup",
+		"Restore one backup into a NEW database or volume called name. The new resource has the same plan as the source, so it is billed like any other database or volume. The source is not changed and nothing is overwritten. Returns the restore with phase Pending; poll list_restores (pass kind and the new name to see only this restore) until phase is Succeeded or Failed. A Pending restore shows why it waits in message. If it fails, the new resource exists but may be empty: delete it with delete_database or delete_volume, or restore again under another name.",
+		false, func(ctx context.Context, in restoreBackupArgs) (any, error) {
+			id, err := s.projectID(ctx, in.Project)
+			if err != nil {
+				return nil, err
+			}
+			resp, err := s.api.CreateRestoreWithResponse(ctx, id, api.CreateRestoreJSONRequestBody{BackupId: in.BackupId, Name: in.Name})
 			if err != nil {
 				return nil, err
 			}

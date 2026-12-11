@@ -181,7 +181,14 @@ hostim backups                    # schedule, retention and last backup per reso
 hostim backups ls main --kind postgres   # the backups of one resource, newest first
 hostim backups download <id>      # prepare then download; re-run to resume
 hostim backups download --latest main   # the newest backup of one resource
+hostim backups restore <id> --as main-copy --wait   # restore into a NEW database or volume
+hostim backups restores           # the project's restores and their phase
 ```
+
+`hostim backups restore` never overwrites: it creates a new database or volume
+with the same plan as the source (billed like any other). The name must be
+unused. If a restore fails, the new resource exists but may be incomplete:
+delete it with `hostim db postgres rm`, `hostim db mysql rm` or `hostim volumes rm`.
 
 `hostim backups download` prepares the file first, which can take minutes for a
 large backup, then downloads it. Re-running the same command resumes an
